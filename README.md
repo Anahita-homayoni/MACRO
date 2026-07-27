@@ -1,6 +1,7 @@
 # MACRO
 AUTOMATON
 
+
 TransferNCRData_MatchF4()
     Dim fd As FileDialog
     Dim selectedFile As String
