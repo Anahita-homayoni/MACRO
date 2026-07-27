@@ -180,4 +180,208 @@ End Sub
 
 
 
+Transfer data from WARARNTYAS1 FORM TO WARRANTY FORM:
+Sub LogFormData()
+
+    Dim wbForm As Workbook, wbKey As Workbook, wbOpen As Workbook
+    Dim wsForm As Worksheet, wsKey As Worksheet
+    Dim ID As String
+    Dim foundRow As Long, lastRow As Long
+    Dim i As Long, r As Long
+    Dim filePath As Variant
+    Dim fName As String
+    Dim sh As Worksheet
+    Dim msg As String
+    Dim catStr As String, jobStr As String
+    Dim pdfPath As String
+    Dim folderPath As String
+    Dim exportErr As String
+    Dim openedFresh As Boolean
+
+    Set wbKey = ThisWorkbook
+
+    ' --- Get the LOG sheet in THIS workbook ---
+    On Error Resume Next
+    Set wsKey = wbKey.Sheets("LOG")
+    On Error GoTo 0
+
+    If wsKey Is Nothing Then
+        msg = "This workbook has no sheet called 'LOG'." & vbNewLine & "Sheets found:" & vbNewLine
+        For Each sh In wbKey.Sheets
+            msg = msg & "- " & sh.Name & vbNewLine
+        Next sh
+        MsgBox msg, vbExclamation, "LOG sheet not found"
+        Exit Sub
+    End If
+
+    ' --- Let the user browse for the source Form file ---
+    With Application.FileDialog(msoFileDialogFilePicker)
+        .Title = "Select the completed Warranty Form file"
+        .Filters.Clear
+        .Filters.Add "Excel Macro-Enabled Workbook", "*.xlsm"
+        .Filters.Add "Excel Workbook", "*.xlsx"
+        .Filters.Add "All Excel Files", "*.xls*"
+        .AllowMultiSelect = False
+        If .Show <> -1 Then
+            MsgBox "No file selected. Cancelled.", vbExclamation
+            Exit Sub
+        End If
+        filePath = .SelectedItems(1)
+    End With
+
+    ' --- Use the file if it's already open (keeps unsaved changes); otherwise open a fresh copy ---
+    fName = Mid(filePath, InStrRev(filePath, "\") + 1)
+    Set wbForm = Nothing
+    For Each wbOpen In Application.Workbooks
+        If wbOpen.Name = fName Then
+            Set wbForm = wbOpen
+            Exit For
+        End If
+    Next wbOpen
+
+    openedFresh = False
+    If wbForm Is Nothing Then
+        Set wbForm = Workbooks.Open(filePath, ReadOnly:=True, UpdateLinks:=0)
+        openedFresh = True
+    End If
+
+    ' --- Get the FORM sheet in the opened workbook ---
+    On Error Resume Next
+    Set wsForm = wbForm.Sheets("Form")
+    On Error GoTo 0
+
+    If wsForm Is Nothing Then
+        msg = "The selected file has no sheet called 'Form'." & vbNewLine & "Sheets found:" & vbNewLine
+        For Each sh In wbForm.Sheets
+            msg = msg & "- " & sh.Name & vbNewLine
+        Next sh
+        MsgBox msg, vbExclamation, "Form sheet not found"
+        If openedFresh Then wbForm.Close SaveChanges:=False
+        Exit Sub
+    End If
+
+    ' --- Read the ID from the Form sheet ---
+    ID = Trim(CStr(wsForm.Range("C6").Value))   ' GTS URPW No (merged C6:D6)
+
+    If ID = "" Then
+        MsgBox "GTS URPW No (cell C6) is blank in the selected file." & vbNewLine & _
+               "Please check the file and try again.", vbExclamation, "Missing ID"
+        If openedFresh Then wbForm.Close SaveChanges:=False
+        Exit Sub
+    End If
+
+    ' --- Search column A of LOG for an EXACT match (text-safe comparison) ---
+    foundRow = 0
+    lastRow = wsKey.Cells(wsKey.Rows.Count, "A").End(xlUp).Row
+
+    For i = 2 To lastRow   ' row 1 = header
+        If Trim(CStr(wsKey.Cells(i, "A").Value)) = ID Then
+            foundRow = i
+            Exit For
+        End If
+    Next i
+
+    If foundRow = 0 Then
+        MsgBox "Warranty code '" & ID & "' was not found in column A of the LOG sheet." & vbNewLine & _
+               "No row was added. Please add this code to LOG first, or check for a typo.", _
+               vbExclamation, "Code Not Found"
+        If openedFresh Then wbForm.Close SaveChanges:=False
+        Exit Sub
+    End If
+
+    ' --- Concatenate the job-code rows (A39:A47 and B39:B47) ---
+    catStr = ""
+    jobStr = ""
+    For r = 39 To 47
+        If Trim(CStr(wsForm.Range("A" & r).Value)) <> "" Then
+            If catStr <> "" Then catStr = catStr & ", "
+            catStr = catStr & Trim(CStr(wsForm.Range("A" & r).Value))
+        End If
+        If Trim(CStr(wsForm.Range("B" & r).Value)) <> "" Then
+            If jobStr <> "" Then jobStr = jobStr & ", "
+            jobStr = jobStr & Trim(CStr(wsForm.Range("B" & r).Value))
+        End If
+    Next r
+
+    ' --- Match found: transfer data into that exact row ---
+    With wsKey
+        .Cells(foundRow, "Q").Value = wsForm.Range("C7").Value
+        .Cells(foundRow, "U").Value = wsForm.Range("C8").Value
+        .Cells(foundRow, "W").Value = catStr               ' concatenated A29:A33
+        .Cells(foundRow, "R").Value = wsForm.Range("J34").Value
+        .Cells(foundRow, "G").Value = catStr               ' concatenated A39:A47
+        .Cells(foundRow, "AL").Value = jobStr               ' concatenated B39:B47
+        .Cells(foundRow, "C").Value = wsForm.Range("C9").Value
+        .Cells(foundRow, "P").Value = wsForm.Range("H7").Value
+        .Cells(foundRow, "O").Value = wsForm.Range("H6").Value
+        .Cells(foundRow, "J").Value = wsForm.Range("A20").Value
+        .Cells(foundRow, "C").Value = wsForm.Range("H12").Value
+        .Cells(foundRow, "V").Value = wsForm.Range("H14").Value
+        .Cells(foundRow, "T").Value = wsForm.Range("C14").Value
+        .Cells(foundRow, "AB").Value = wsForm.Range("K48").Value
+        .Cells(foundRow, "AD").Value = wsForm.Range("M34").Value
+    End With
+
+    ' --- Set print areas so the PDF captures exactly the right range, one page each ---
+    On Error Resume Next
+    With wbForm.Sheets("Form").PageSetup
+        .PrintArea = "A1:O55"
+        .Zoom = False
+        .FitToPagesWide = 1
+        .FitToPagesTall = 1
+        .Orientation = xlLandscape
+    End With
+    With wbForm.Sheets("Evidence").PageSetup
+        .PrintArea = "A1:N50"
+        .Zoom = False
+        .FitToPagesWide = 1
+        .FitToPagesTall = 1
+        .Orientation = xlLandscape
+    End With
+    On Error GoTo 0
+
+    ' --- Export Form + Evidence sheets as one combined PDF, named by warranty number ---
+    folderPath = "Y:\QA\CUSTOMER\CUSTOMER WARRANTY\CUSTOMER WARRANTY FILES 2026\WARRANTY CLAIMS 2026\Wright Bus\AS1 Claims\"
+    pdfPath = folderPath & ID & ".pdf"
+    exportErr = ""
+
+    If Dir(folderPath, vbDirectory) = "" Then
+        exportErr = "Folder not reachable: " & folderPath & vbNewLine & "Check you're connected to the Y: drive."
+    Else
+        wbForm.Activate
+
+        On Error Resume Next
+        Err.Clear
+        wbForm.Worksheets(Array("Form", "Evidence")).Select
+        If Err.Number <> 0 Then exportErr = "Could not select sheets: " & Err.Description
+        On Error GoTo 0
+
+        If exportErr = "" Then
+            On Error Resume Next
+            Err.Clear
+            ActiveWorkbook.ActiveSheet.ExportAsFixedFormat _
+                Type:=xlTypePDF, Filename:=pdfPath, Quality:=xlQualityStandard, _
+                IncludeDocProperties:=True, IgnorePrintAreas:=False, OpenAfterPublish:=True
+            If Err.Number <> 0 Then exportErr = "Export failed: " & Err.Description
+            On Error GoTo 0
+        End If
+
+        wsForm.Select
+    End If
+
+    If exportErr <> "" Then
+        MsgBox "Data was transferred, but the PDF could not be created:" & vbNewLine & exportErr, vbExclamation
+    Else
+        MsgBox "Warranty code '" & ID & "' found on row " & foundRow & "." & vbNewLine & _
+               "Data transferred successfully." & vbNewLine & _
+               "PDF saved as: " & pdfPath, vbInformation, "Logged"
+    End If
+
+    ' Note: the source form is left open throughout (per your request) — never closed here
+    ' unless it was a fresh read-only copy this macro opened itself, in error-exit paths above.
+
+End Sub
+
+
+
 
