@@ -181,8 +181,12 @@ End Sub
 
 
 
-Transfer data from WARARNTYAS1 FORM TO WARRANTY FORM:
-Sub LogFormData()
+
+
+
+
+
+
 
     Dim wbForm As Workbook, wbKey As Workbook, wbOpen As Workbook
     Dim wsForm As Worksheet, wsKey As Worksheet
@@ -193,11 +197,13 @@ Sub LogFormData()
     Dim fName As String
     Dim sh As Worksheet
     Dim msg As String
-    Dim catStr As String, jobStr As String
+    Dim catStr As String, catStr2 As String, jobStr As String
     Dim pdfPath As String
     Dim folderPath As String
     Dim exportErr As String
     Dim openedFresh As Boolean
+    Dim defaultFolder As String
+    Dim invalidChars As Variant, ic As Long
 
     Set wbKey = ThisWorkbook
 
@@ -215,14 +221,21 @@ Sub LogFormData()
         Exit Sub
     End If
 
-    ' --- Let the user browse for the source Form file ---
+    ' --- Let the user browse for the source Form file (defaults to the AS1 Claims network folder) ---
+    defaultFolder = "Y:\QA\CUSTOMER\CUSTOMER WARRANTY\CUSTOMER WARRANTY FILES 2026\WARRANTY CLAIMS 2026\Wright Bus\AS1 Claims\"
+
     With Application.FileDialog(msoFileDialogFilePicker)
         .Title = "Select the completed Warranty Form file"
         .Filters.Clear
         .Filters.Add "Excel Macro-Enabled Workbook", "*.xlsm"
         .Filters.Add "Excel Workbook", "*.xlsx"
         .Filters.Add "All Excel Files", "*.xls*"
+        .Filters.Add "All Files", "*.*"
+        .FilterIndex = 3
         .AllowMultiSelect = False
+        If Dir(defaultFolder, vbDirectory) <> "" Then
+            .InitialFileName = defaultFolder
+        End If
         If .Show <> -1 Then
             MsgBox "No file selected. Cancelled.", vbExclamation
             Exit Sub
@@ -271,6 +284,12 @@ Sub LogFormData()
         Exit Sub
     End If
 
+    ' --- Sanitize ID so it's safe to use as a filename (fixes Run-time error 52) ---
+    invalidChars = Array("/", "\", ":", "*", "?", Chr(34), "<", ">", "|")
+    For ic = LBound(invalidChars) To UBound(invalidChars)
+        ID = Replace(ID, invalidChars(ic), "-")
+    Next ic
+
     ' --- Search column A of LOG for an EXACT match (text-safe comparison) ---
     foundRow = 0
     lastRow = wsKey.Cells(wsKey.Rows.Count, "A").End(xlUp).Row
@@ -304,19 +323,27 @@ Sub LogFormData()
         End If
     Next r
 
+    ' --- Concatenate A29:A33 for column W ---
+    catStr2 = ""
+    For r = 29 To 33
+        If Trim(CStr(wsForm.Range("A" & r).Value)) <> "" Then
+            If catStr2 <> "" Then catStr2 = catStr2 & ", "
+            catStr2 = catStr2 & Trim(CStr(wsForm.Range("A" & r).Value))
+        End If
+    Next r
+
     ' --- Match found: transfer data into that exact row ---
     With wsKey
         .Cells(foundRow, "Q").Value = wsForm.Range("C7").Value
         .Cells(foundRow, "U").Value = wsForm.Range("C8").Value
-        .Cells(foundRow, "W").Value = catStr               ' concatenated A29:A33
+        .Cells(foundRow, "W").Value = catStr2      ' A29:A33 concatenation
         .Cells(foundRow, "R").Value = wsForm.Range("J34").Value
-        .Cells(foundRow, "G").Value = catStr               ' concatenated A39:A47
-        .Cells(foundRow, "AL").Value = jobStr               ' concatenated B39:B47
+        .Cells(foundRow, "G").Value = catStr        ' A39:A47 concatenation
+        .Cells(foundRow, "AL").Value = jobStr
         .Cells(foundRow, "C").Value = wsForm.Range("C9").Value
         .Cells(foundRow, "P").Value = wsForm.Range("H7").Value
         .Cells(foundRow, "O").Value = wsForm.Range("H6").Value
         .Cells(foundRow, "J").Value = wsForm.Range("A20").Value
-        .Cells(foundRow, "C").Value = wsForm.Range("H12").Value
         .Cells(foundRow, "V").Value = wsForm.Range("H14").Value
         .Cells(foundRow, "T").Value = wsForm.Range("C14").Value
         .Cells(foundRow, "AB").Value = wsForm.Range("K48").Value
@@ -377,9 +404,6 @@ Sub LogFormData()
                "Data transferred successfully." & vbNewLine & _
                "PDF saved as: " & pdfPath, vbInformation, "Logged"
     End If
-
-    ' Note: the source form is left open throughout (per your request) — never closed here
-    ' unless it was a fresh read-only copy this macro opened itself, in error-exit paths above.
 
 End Sub
 
